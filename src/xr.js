@@ -11,6 +11,7 @@ const MAX_WIDTH = 3;
 const FLOAT_DISTANCE = 1.5; // used when no walls are known
 
 // xr-standard gamepad mapping on Quest Touch controllers
+const BTN_STICK = 3;
 const BTN_A_X = 4;
 const BTN_B_Y = 5;
 
@@ -111,13 +112,61 @@ export class GalleryXR {
     const tex = await textureFor(photo);
     const aspect = photo.height / photo.width;
     if (this.ghost) {
-      this.ghost.userData.setTexture(tex, aspect);
+      this.ghost.userData.setPhoto(tex, aspect);
     } else {
       this.ghost = createFrame(tex, aspect, { ghost: true });
-      this.ghost.userData.baseAspect = aspect;
       this.ghostRoot.add(this.ghost);
     }
-    this.ghostRoot.scale.setScalar(this.ghostWidth);
+    this.ghostAspect = aspect;
+    this.sizeGhost();
+  }
+
+  sizeGhost() {
+    this.ghost?.userData.setSize(this.ghostWidth, this.ghostWidth * this.ghostAspect);
+  }
+
+  // Resize a hung photo. Locked: keeps its current proportions. Unlocked:
+  // stick up/down changes height, left/right changes width (photo is cropped).
+  resizePlacement(p, x, y, dt) {
+    const grow = (v) => Math.exp(v * dt * 1.2);
+    let { width, height } = p;
+    if (p.locked) {
+      if (Math.abs(y) < 0.2) return;
+      const f = grow(-y);
+      const ratio = height / width;
+      width = THREE.MathUtils.clamp(width * f, MIN_WIDTH, MAX_WIDTH);
+      height = width * ratio;
+      if (height < MIN_WIDTH || height > MAX_WIDTH) return;
+    } else {
+      if (Math.abs(y) > 0.2) height = THREE.MathUtils.clamp(height * grow(-y), MIN_WIDTH, MAX_WIDTH);
+      if (Math.abs(x) > 0.2) width = THREE.MathUtils.clamp(width * grow(x), MIN_WIDTH, MAX_WIDTH);
+      if (width === p.width && height === p.height) return;
+    }
+    p.width = width;
+    p.height = height;
+    p.obj.userData.setSize(width, height);
+    p.dirty = performance.now();
+    this.toast.show(`${Math.round(width * 100)} × ${Math.round(height * 100)} cm · ${p.locked ? 'ratio locked' : 'free resize'}`, 1.2);
+  }
+
+  toggleLock(p) {
+    p.locked = !p.locked;
+    this.save(p);
+    this.toast.show(p.locked ? 'Aspect ratio locked\nResize keeps this shape' : 'Aspect ratio unlocked\nStick ↕ height · ↔ width', 2.5);
+  }
+
+  resetShape(p) {
+    const photo = this.photos.find((ph) => ph.id === p.photoId);
+    if (!photo) return;
+    const aspect = photo.height / photo.width;
+    // Keep the longer side within limits.
+    const long = THREE.MathUtils.clamp(Math.max(p.width, p.width * aspect), MIN_WIDTH, MAX_WIDTH);
+    p.width = aspect > 1 ? long / aspect : long;
+    p.height = p.width * aspect;
+    p.locked = true;
+    p.obj.userData.setSize(p.width, p.height);
+    this.save(p);
+    this.toast.show('Back to the photo’s original shape', 2);
   }
 
   cyclePhoto(step) {
@@ -164,24 +213,35 @@ export class GalleryXR {
 
     const y = gp.axes[3] || 0;
     const x = gp.axes[2] || 0;
-    if (Math.abs(y) > 0.2) {
-      const factor = Math.exp(-y * dt * 1.2); // push forward = bigger
-      const target = state.hover || state.drag;
-      if (target) {
-        target.width = THREE.MathUtils.clamp(target.width * factor, MIN_WIDTH, MAX_WIDTH);
-        target.obj.scale.setScalar(target.width);
-        target.dirty = performance.now();
-      } else {
-        this.ghostWidth = THREE.MathUtils.clamp(this.ghostWidth * factor, MIN_WIDTH, MAX_WIDTH);
-        this.ghostRoot.scale.setScalar(this.ghostWidth);
+    const target = state.hover || state.drag;
+    if (target) {
+      this.resizePlacement(target, x, y, dt);
+    } else {
+      if (Math.abs(y) > 0.2) {
+        this.ghostWidth = THREE.MathUtils.clamp(this.ghostWidth * Math.exp(-y * dt * 1.2), MIN_WIDTH, MAX_WIDTH);
+        this.sizeGhost();
+      }
+      // Thumbstick flick left/right changes the next photo
+      if (Math.abs(x) > 0.7 && !state.flicked) {
+        state.flicked = true;
+        this.cyclePhoto(x > 0 ? 1 : -1);
       }
     }
-    // Thumbstick flick left/right changes the next photo
-    if (Math.abs(x) > 0.7 && !state.flicked) {
-      state.flicked = true;
-      this.cyclePhoto(x > 0 ? 1 : -1);
-    } else if (Math.abs(x) < 0.3) {
-      state.flicked = false;
+    if (Math.abs(x) < 0.3) state.flicked = false;
+
+    // Thumbstick click on a photo: toggle aspect lock. Hold ~1 s: reset to the photo's shape.
+    if (justPressed(BTN_STICK)) {
+      state.stickDownAt = performance.now();
+      state.stickTarget = target;
+      state.stickHandled = false;
+    }
+    if (pressed(BTN_STICK) && state.stickTarget && !state.stickHandled && performance.now() - state.stickDownAt > 900) {
+      state.stickHandled = true;
+      this.resetShape(state.stickTarget);
+    }
+    if (!pressed(BTN_STICK) && state.prevButtons[BTN_STICK]) {
+      if (state.stickTarget && !state.stickHandled) this.toggleLock(state.stickTarget);
+      state.stickTarget = null;
     }
     if (justPressed(BTN_A_X)) this.cyclePhoto(1);
     if (justPressed(BTN_B_Y)) {
@@ -252,17 +312,29 @@ export class GalleryXR {
     const photo = this.photos.find((p) => p.id === record.photoId);
     if (!photo) return null;
     const tex = await textureFor(photo);
-    const obj = createFrame(tex, photo.height / photo.width);
+    const aspect = photo.height / photo.width;
+    const obj = createFrame(tex, aspect);
     obj.userData.placementId = record.id;
-    obj.scale.setScalar(record.width);
+    const height = record.height ?? record.width * aspect; // older records had width only
+    const locked = record.locked ?? true;
+    obj.userData.setSize(record.width, height);
     this.scene.add(obj);
-    const placement = { ...record, obj, anchor: null, dragging: false };
+    const placement = { ...record, height, locked, obj, anchor: null, dragging: false };
     this.placements.set(record.id, placement);
     return placement;
   }
 
   async placeNew(photo, position, quaternion, width) {
-    const record = { id: newId(), photoId: photo.id, width, handle: null, pos: position.toArray(), quat: quaternion.toArray() };
+    const record = {
+      id: newId(),
+      photoId: photo.id,
+      width,
+      height: width * (photo.height / photo.width),
+      locked: true,
+      handle: null,
+      pos: position.toArray(),
+      quat: quaternion.toArray(),
+    };
     const p = await this.createPlacementObject(record);
     p.obj.position.copy(position);
     p.obj.quaternion.copy(quaternion);
@@ -314,6 +386,8 @@ export class GalleryXR {
       id: p.id,
       photoId: p.photoId,
       width: p.width,
+      height: p.height,
+      locked: p.locked,
       handle: p.handle,
       pos: p.pos,
       quat: p.quat,
