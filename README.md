@@ -1,0 +1,53 @@
+# WallFrame
+
+Turn your home into a gallery of your own photos, in mixed reality on Meta Quest 3.
+
+WallFrame is a WebXR app: open it in the **Meta Quest Browser**, add photos, tap **Enter your gallery**,
+and hang framed pictures on the real walls of your room. Photos stay where you put them between sessions.
+
+## Try it
+
+1. On your Quest 3, open the GitHub Pages URL for this repo in the Meta Quest Browser.
+2. Tap **Add photos** (pick from the headset) or **Add sample art**.
+3. Tap **Enter your gallery** and allow access to spatial data when asked.
+
+Walls come from your Quest's **Space Setup** (Settings → Physical Space → Space Setup).
+Without it, photos float in front of you instead.
+
+## Controls
+
+| Action | Controller | Hands |
+| --- | --- | --- |
+| Hang the next photo | Trigger while pointing at a wall | Pinch |
+| Move a photo | Hold trigger on it and slide | Pinch and hold |
+| Resize | Thumbstick up/down on a photo (or on the preview) | – |
+| Pick the next photo | Thumbstick left/right, or A / X | – |
+| Take a photo down | B / Y while pointing at it | – |
+
+## How it works
+
+- `src/xr.js`: the mixed reality session, input and placement logic. Each hung photo gets a WebXR
+  **anchor** made persistent with `requestPersistentHandle()`, so it reappears on the same spot next time.
+- `src/planes.js`: turns WebXR **plane detection** results into invisible wall surfaces for aiming.
+  Windows and doors are skipped.
+- `src/photos.js`: imports and downscales photos (max 2048 px), generates sample art, builds textures.
+- `src/storage.js`: IndexedDB storage for photos and placements. Everything stays on the device.
+- `vendor/three.module.min.js`: [three.js](https://threejs.org) r170 (MIT), vendored so there is no build step.
+
+## Develop locally
+
+Any static server works:
+
+```sh
+python3 -m http.server 8000
+```
+
+To test on a desktop browser, open `http://localhost:8000/?emulate`. This loads Meta's
+[IWER](https://github.com/meta-quest/immersive-web-emulation-runtime) WebXR emulator.
+
+## Roadmap
+
+- Google Photos via the Photos Picker API
+- Frame styles, gallery lighting and museum-style labels
+- Auto-hang an album across a wall
+- Hand gestures for resizing and removing

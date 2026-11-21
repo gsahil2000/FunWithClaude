@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WallFrame</title>
+  <meta name="description" content="Turn your home into a gallery of your own photos, in mixed reality on Meta Quest." />
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>WallFrame</h1>
+      <p class="tagline">Hang your own photos on the real walls of your home.</p>
+    </header>
+
+    <section class="card enter">
+      <button id="enter" class="primary" disabled>Checking headset…</button>
+      <p id="xr-status" class="muted"></p>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>Your photos <span id="photo-count" class="pill">0</span></h2>
+        <div class="actions">
+          <label class="button">
+            Add photos
+            <input id="file" type="file" accept="image/*" multiple hidden />
+          </label>
+          <button id="samples">Add sample art</button>
+        </div>
+      </div>
+      <p id="empty" class="muted">No photos yet. Add some from your headset, or try sample art to test it out.</p>
+      <ul id="grid" class="grid"></ul>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>On your walls <span id="placed-count" class="pill">0</span></h2>
+        <button id="clear" class="danger">Take everything down</button>
+      </div>
+      <p class="muted">Hung photos are saved to the spot on the wall and reappear next time you enter.</p>
+    </section>
+
+    <section class="card help">
+      <h2>Controls</h2>
+      <dl>
+        <dt>Trigger on a wall</dt><dd>Hang the next photo (you'll see a preview)</dd>
+        <dt>Hold trigger on a photo</dt><dd>Slide it along the wall</dd>
+        <dt>Thumbstick up / down</dt><dd>Resize the photo you're pointing at, or the preview</dd>
+        <dt>Thumbstick left / right, A / X</dt><dd>Choose which photo goes up next</dd>
+        <dt>B / Y on a photo</dt><dd>Take it down</dd>
+        <dt>Hand pinch</dt><dd>Works like the trigger</dd>
+      </dl>
+      <p class="muted">Walls come from your Quest's Space Setup. If none are found, photos float in front of you instead.</p>
+    </section>
+  </main>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
