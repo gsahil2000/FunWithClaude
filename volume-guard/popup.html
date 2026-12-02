@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="">
+    <h1>Volume Guard</h1>
+  </header>
+
+  <button id="toggle" class="primary">Guard this tab</button>
+  <p id="error" class="error" hidden></p>
+
+  <section id="meters" class="meters inactive">
+    <div class="meter">
+      <label>Loudness</label>
+      <div class="bar"><div id="levelBar" class="fill"></div><div id="baselineMark" class="mark" title="Normal level"></div></div>
+      <span id="levelText">–</span>
+    </div>
+    <div class="meter">
+      <label>Turned down</label>
+      <div class="bar"><div id="gainBar" class="fill reduce"></div></div>
+      <span id="gainText">–</span>
+    </div>
+    <p class="hint">Normal level: <span id="baselineText">learning…</span>
+      <button id="reset" class="link" title="Forget the learned normal level and relearn it">Relearn</button></p>
+  </section>
+
+  <section class="settings">
+    <div class="row">
+      <label for="thresholdDb">Sensitivity <small>(jump before acting)</small></label>
+      <input type="range" id="thresholdDb" min="2" max="15" step="1">
+      <output for="thresholdDb"></output>
+    </div>
+    <div class="row">
+      <label for="maxReductionDb">Max turn-down</label>
+      <input type="range" id="maxReductionDb" min="6" max="40" step="1">
+      <output for="maxReductionDb"></output>
+    </div>
+    <div class="row">
+      <label for="releaseMs">Recovery time</label>
+      <input type="range" id="releaseMs" min="500" max="8000" step="250">
+      <output for="releaseMs"></output>
+    </div>
+    <div class="row check">
+      <label><input type="checkbox" id="limiter"> Safety limiter (catches the first instant of a spike)</label>
+    </div>
+    <div class="row check">
+      <label><input type="checkbox" id="enabled"> Leveling enabled</label>
+    </div>
+  </section>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

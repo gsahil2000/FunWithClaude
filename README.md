@@ -53,3 +53,7 @@ To test on a desktop browser, open `http://localhost:8000/?emulate`. This loads 
 - Frame styles, gallery lighting and museum-style labels
 - Auto-hang an album across a wall
 - Hand gestures for resizing and removing
+
+---
+
+Also in this repo: [`volume-guard/`](volume-guard/) — a Chrome extension that turns down sudden loud audio (like ads).
