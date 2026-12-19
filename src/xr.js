@@ -19,6 +19,7 @@ const BTN_A_X = 4;
 const BTN_B_Y = 5;
 const DRAG_START = 0.03; // pointer must travel 3 cm before a grabbed photo starts moving
 const HISTORY_LIMIT = 50;
+const CLICK_MS = 600; // a trigger press shorter than this, without moving, counts as a click
 
 function newId() {
   return (crypto.randomUUID && crypto.randomUUID()) || `a${Date.now()}${Math.random().toString(16).slice(2)}`;
@@ -134,6 +135,29 @@ export class GalleryXR {
     this.ghost?.userData.setSize(this.ghostWidth, this.ghostWidth * this.ghostAspect);
   }
 
+  // Change the picture in a hung frame, keeping its place, size and frame style.
+  async swapPhoto(p, step) {
+    if (this.photos.length < 2) {
+      this.toast.show('Add more photos on the main page to swap pictures', 2.5);
+      return;
+    }
+    const i = this.photos.findIndex((ph) => ph.id === p.photoId);
+    const photo = this.photos[(i + step + this.photos.length) % this.photos.length];
+    this.record('picture change', p);
+    await this.setPlacementPhoto(p, photo.id);
+    this.save(p);
+    const n = this.photos.indexOf(photo) + 1;
+    this.toast.show(`Picture ${n} of ${this.photos.length}\nClick again for the next one`, 1.8);
+  }
+
+  async setPlacementPhoto(p, photoId) {
+    const photo = this.photos.find((ph) => ph.id === photoId);
+    if (!photo) return;
+    p.photoId = photoId;
+    const tex = await textureFor(photo);
+    if (p.photoId === photoId) p.obj.userData.setPhoto(tex, photo.height / photo.width);
+  }
+
   cycleStyle(p) {
     const next = STYLE_ORDER[(STYLE_ORDER.indexOf(p.style) + 1) % STYLE_ORDER.length];
     this.record('frame change', p);
@@ -211,6 +235,7 @@ export class GalleryXR {
       p.dragging = true;
       p.moved = false;
       p.before = this.snapshot(p);
+      state.pressAt = performance.now();
       // Remember where on the photo it was grabbed, so it doesn't jump to the pointer.
       state.grabPoint = state.hit ? state.hit.position.clone() : null;
       state.grabOffset = state.hit
@@ -230,6 +255,13 @@ export class GalleryXR {
       if (p.moved) {
         this.record('move photo', p, p.before);
         this.reanchor(p);
+      } else if (
+        performance.now() - state.pressAt < CLICK_MS &&
+        p.width === p.before.width &&
+        p.height === p.before.height
+      ) {
+        // A quick click (no drag, no resize): put the next picture in this frame.
+        this.swapPhoto(p, 1);
       }
       return;
     }
@@ -557,6 +589,7 @@ export class GalleryXR {
   }
 
   applySnapshot(p, snap) {
+    if (snap.photoId !== p.photoId) this.setPlacementPhoto(p, snap.photoId);
     p.width = snap.width;
     p.height = snap.height;
     p.locked = snap.locked;

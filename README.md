@@ -19,6 +19,7 @@ Without it, photos float in front of you instead.
 | Action | Controller | Hands |
 | --- | --- | --- |
 | Hang the next photo | Trigger while pointing at a wall | Pinch |
+| Swap the picture in a frame (keeps place, size, style) | Quick trigger click on it | Quick pinch |
 | Move a photo | Hold trigger on it and slide (moves only after 3 cm, so clicks don't shift it) | Pinch and hold |
 | Resize | Thumbstick up/down on a photo (or on the preview) | – |
 | Lock / unlock aspect ratio | Click thumbstick on a photo. Unlocked: ↕ height, ↔ width; the photo is cropped to fill the frame | – |
