@@ -1,5 +1,6 @@
 import { store } from './storage.js';
 import { importFiles, listPhotos, removePhoto, addSamplePhotos } from './photos.js';
+import { FRAME_STYLES, STYLE_ORDER, DEFAULT_STYLE } from './frame.js';
 
 const $ = (id) => document.getElementById(id);
 const enterBtn = $('enter');
@@ -68,6 +69,40 @@ async function refresh() {
   updateEnter();
 }
 
+// ---------- Frame style for new photos (a per-device preference) ----------
+let frameStyle = DEFAULT_STYLE;
+try {
+  const saved = localStorage.getItem('wallframe.frameStyle');
+  if (FRAME_STYLES[saved]) frameStyle = saved;
+} catch {}
+
+function setFrameStyle(name) {
+  frameStyle = name;
+  try {
+    localStorage.setItem('wallframe.frameStyle', name);
+  } catch {}
+  renderStyles();
+}
+
+function renderStyles() {
+  const wrap = $('styles');
+  wrap.innerHTML = '';
+  for (const name of STYLE_ORDER) {
+    const st = FRAME_STYLES[name];
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(name === frameStyle));
+    const sw = document.createElement('span');
+    sw.className = 'swatch' + (name === 'none' ? ' frameless' : '');
+    sw.style.setProperty('--sw', st.color);
+    b.append(sw, st.label);
+    b.onclick = () => setFrameStyle(name);
+    wrap.append(b);
+  }
+}
+renderStyles();
+
 let xrSupported = false;
 function updateEnter() {
   if (session) return;
@@ -81,6 +116,8 @@ enterBtn.onclick = async () => {
   try {
     const { GalleryXR } = await import('./xr.js');
     session = new GalleryXR({
+      frameStyle,
+      onStyle: (name) => setFrameStyle(name),
       onChange: () => refresh(),
       onEnd: () => {
         session = null;

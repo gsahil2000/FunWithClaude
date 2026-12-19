@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { store } from './storage.js';
 import { textureFor } from './photos.js';
-import { createFrame } from './frame.js';
+import { createFrame, STYLE_ORDER, FRAME_STYLES, DEFAULT_STYLE } from './frame.js';
 import { PlaneTracker } from './planes.js';
 import { Toast } from './toast.js';
 
@@ -9,8 +9,11 @@ const DEFAULT_WIDTH = 0.5; // metres
 const MIN_WIDTH = 0.15;
 const MAX_WIDTH = 3;
 const FLOAT_DISTANCE = 1.5; // used when no walls are known
+const SAME_SURFACE = 0.08; // mesh and wall hits closer than this are the same surface
+const SNAP_COS = Math.cos(THREE.MathUtils.degToRad(20)); // snap mesh normals to a wall within 20°
 
 // xr-standard gamepad mapping on Quest Touch controllers
+const BTN_GRIP = 1;
 const BTN_STICK = 3;
 const BTN_A_X = 4;
 const BTN_B_Y = 5;
@@ -20,9 +23,11 @@ function newId() {
 }
 
 export class GalleryXR {
-  constructor({ onEnd, onChange }) {
+  constructor({ onEnd, onChange, onStyle, frameStyle }) {
     this.onEnd = onEnd;
     this.onChange = onChange;
+    this.onStyle = onStyle;
+    this.frameStyle = FRAME_STYLES[frameStyle] ? frameStyle : DEFAULT_STYLE;
     this.placements = new Map(); // id -> placement
     this.anchorQueue = [];
     this.photos = [];
@@ -36,7 +41,7 @@ export class GalleryXR {
     this.photos = photos;
     const session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: ['local-floor'],
-      optionalFeatures: ['plane-detection', 'anchors', 'hand-tracking'],
+      optionalFeatures: ['plane-detection', 'mesh-detection', 'anchors', 'hand-tracking'],
     });
     this.session = session;
     this.setupScene();
@@ -114,7 +119,7 @@ export class GalleryXR {
     if (this.ghost) {
       this.ghost.userData.setPhoto(tex, aspect);
     } else {
-      this.ghost = createFrame(tex, aspect, { ghost: true });
+      this.ghost = createFrame(tex, aspect, { ghost: true, style: this.frameStyle });
       this.ghostRoot.add(this.ghost);
     }
     this.ghostAspect = aspect;
@@ -123,6 +128,18 @@ export class GalleryXR {
 
   sizeGhost() {
     this.ghost?.userData.setSize(this.ghostWidth, this.ghostWidth * this.ghostAspect);
+  }
+
+  cycleStyle(p) {
+    const next = STYLE_ORDER[(STYLE_ORDER.indexOf(p.style) + 1) % STYLE_ORDER.length];
+    p.style = next;
+    p.obj.userData.setStyle(next);
+    this.save(p);
+    // New photos follow the most recently chosen style.
+    this.frameStyle = next;
+    this.ghost?.userData.setStyle(next);
+    this.onStyle?.(next);
+    this.toast.show(`Frame: ${FRAME_STYLES[next].label}`, 1.5);
   }
 
   // Resize a hung photo. Locked: keeps its current proportions. Unlocked:
@@ -214,7 +231,37 @@ export class GalleryXR {
     const y = gp.axes[3] || 0;
     const x = gp.axes[2] || 0;
     const target = state.hover || state.drag;
-    if (target) {
+
+    // Grip held on a photo: thumbstick pushes it into / pulls it out from the wall.
+    if (justPressed(BTN_GRIP) && target && !state.drag) {
+      state.gripTarget = target;
+      target.dragging = true; // stop the anchor from snapping it back while adjusting
+      target.nudge = 0;
+    }
+    const nudging = state.gripTarget && pressed(BTN_GRIP);
+    if (nudging) {
+      const p = state.gripTarget;
+      if (Math.abs(y) > 0.2) {
+        const step = y * dt * 0.25; // stick forward = deeper
+        p.obj.translateZ(step);
+        p.nudge += step;
+        p.moved = true;
+        const cm = Math.round(Math.abs(p.nudge) * 100);
+        this.toast.show(cm === 0 ? 'Depth unchanged' : `Moved ${cm} cm ${p.nudge < 0 ? 'deeper' : 'closer'}`, 1.2);
+      }
+    } else if (state.gripTarget) {
+      const p = state.gripTarget;
+      state.gripTarget = null;
+      p.dragging = false;
+      if (p.moved) {
+        p.moved = false;
+        this.reanchor(p);
+      }
+    }
+
+    if (nudging) {
+      // handled above
+    } else if (target) {
       this.resizePlacement(target, x, y, dt);
     } else {
       if (Math.abs(y) > 0.2) {
@@ -243,7 +290,10 @@ export class GalleryXR {
       if (state.stickTarget && !state.stickHandled) this.toggleLock(state.stickTarget);
       state.stickTarget = null;
     }
-    if (justPressed(BTN_A_X)) this.cyclePhoto(1);
+    if (justPressed(BTN_A_X)) {
+      if (target) this.cycleStyle(target);
+      else this.cyclePhoto(1);
+    }
     if (justPressed(BTN_B_Y)) {
       if (state.hover) this.removePlacement(state.hover);
       else this.cyclePhoto(-1);
@@ -275,13 +325,11 @@ export class GalleryXR {
     }
 
     let hit = null;
-    const wallHits = this.raycaster.intersectObjects(this.planes.walls, false);
-    if (wallHits.length) {
-      const h = wallHits[0];
-      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
-      if (n.dot(this.tmp.v.copy(cam).sub(h.point)) < 0) n.negate();
-      hit = this.makePose(h.point.clone().addScaledVector(n, 0.002), n, h.distance, h.object);
-    } else if (this.planes.count === 0) {
+    const surface = this.findSurface(state, cam);
+    if (surface) {
+      const n = surface.normal;
+      hit = this.makePose(surface.point.clone().addScaledVector(n, 0.002), n, surface.distance, surface.wall);
+    } else if (this.planes.count === 0 && this.planes.roomMeshes.length === 0) {
       const p = ray.origin.clone().addScaledVector(ray.direction, FLOAT_DISTANCE);
       const n = this.tmp.v.copy(cam).sub(p);
       n.y = 0;
@@ -296,6 +344,72 @@ export class GalleryXR {
     state.ray.scale.z = len;
     state.dot.visible = !!(hover || hit);
     if (state.dot.visible) state.dot.position.copy(ray.origin).addScaledVector(ray.direction, len);
+  }
+
+  // Find the real surface the ray points at. The room mesh knows the true
+  // shape (recesses, ledges); Space Setup walls are flat and clean. Use the
+  // wall where both agree, otherwise the mesh, straightened to match a wall.
+  findSurface(state, cam) {
+    const rc = this.raycaster;
+    const towardCam = (n, p) => (n.dot(this.tmp.v.copy(cam).sub(p)) < 0 ? n.negate() : n);
+
+    let plane = null;
+    const ph = rc.intersectObjects(this.planes.walls, false)[0];
+    if (ph) {
+      const n = ph.face.normal.clone().transformDirection(ph.object.matrixWorld);
+      plane = { point: ph.point, normal: towardCam(n, ph.point), distance: ph.distance, wall: ph.object };
+    }
+
+    const haveMesh = this.planes.roomMeshes.length > 0;
+    // The room mesh can be large, so only the controller in use aims against it.
+    const useMesh = haveMesh && (state === this.activeController || state.drag || state.gripTarget);
+    if (!useMesh) {
+      if (plane) return plane;
+      if (!haveMesh && this.planes.count > 0) return this.extendWalls(cam);
+      return null;
+    }
+
+    const mh = rc.intersectObjects(this.planes.roomMeshes, false)[0];
+    if (!mh) return plane;
+    const n = mh.face.normal.clone().transformDirection(mh.object.matrixWorld);
+    if (Math.abs(n.y) > 0.4) {
+      // First thing hit is a floor, ceiling or ledge top: nothing to hang on,
+      // unless a wall is in front of it.
+      return plane && plane.distance < mh.distance + SAME_SURFACE ? plane : null;
+    }
+    if (plane && Math.abs(plane.distance - mh.distance) < SAME_SURFACE) return plane;
+
+    n.y = 0;
+    n.normalize();
+    towardCam(n, mh.point);
+    for (const wn of this.planes.wallNormals()) {
+      if (Math.abs(wn.dot(n)) > SNAP_COS) {
+        n.copy(wn);
+        towardCam(n, mh.point);
+        break;
+      }
+    }
+    return { point: mh.point, normal: n, distance: mh.distance, wall: null };
+  }
+
+  // No room mesh: treat each wall as extending beyond its rectangle, so
+  // spots Space Setup missed (e.g. above a ledge) can still be used.
+  extendWalls(cam) {
+    const ray = this.raycaster.ray;
+    let best = null;
+    const pl = new THREE.Plane();
+    const pt = new THREE.Vector3();
+    for (const m of this.planes.walls) {
+      const n = new THREE.Vector3(0, 1, 0).transformDirection(m.matrixWorld);
+      pl.setFromNormalAndCoplanarPoint(n, pt.setFromMatrixPosition(m.matrixWorld));
+      const hitPoint = ray.intersectPlane(pl, new THREE.Vector3());
+      if (!hitPoint) continue;
+      const d = hitPoint.distanceTo(ray.origin);
+      if (d < 0.3 || d > 8 || (best && d >= best.distance)) continue;
+      if (n.dot(this.tmp.v.copy(cam).sub(hitPoint)) < 0) n.negate();
+      best = { point: hitPoint, normal: n, distance: d, wall: m };
+    }
+    return best;
   }
 
   makePose(position, normal, distance, wall) {
@@ -313,13 +427,14 @@ export class GalleryXR {
     if (!photo) return null;
     const tex = await textureFor(photo);
     const aspect = photo.height / photo.width;
-    const obj = createFrame(tex, aspect);
+    const style = FRAME_STYLES[record.style] ? record.style : DEFAULT_STYLE;
+    const obj = createFrame(tex, aspect, { style });
     obj.userData.placementId = record.id;
     const height = record.height ?? record.width * aspect; // older records had width only
     const locked = record.locked ?? true;
     obj.userData.setSize(record.width, height);
     this.scene.add(obj);
-    const placement = { ...record, height, locked, obj, anchor: null, dragging: false };
+    const placement = { ...record, height, locked, style, obj, anchor: null, dragging: false };
     this.placements.set(record.id, placement);
     return placement;
   }
@@ -331,6 +446,7 @@ export class GalleryXR {
       width,
       height: width * (photo.height / photo.width),
       locked: true,
+      style: this.frameStyle,
       handle: null,
       pos: position.toArray(),
       quat: quaternion.toArray(),
@@ -388,6 +504,7 @@ export class GalleryXR {
       width: p.width,
       height: p.height,
       locked: p.locked,
+      style: p.style,
       handle: p.handle,
       pos: p.pos,
       quat: p.quat,

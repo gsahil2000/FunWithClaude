@@ -56,6 +56,11 @@ button.danger { color: var(--danger); }
   background: rgba(0, 0, 0, 0.6); color: #fff; border: none; font-size: 16px; line-height: 1;
 }
 .grid .placed { position: absolute; left: 6px; bottom: 6px; font-size: 0.72rem; background: rgba(0,0,0,0.6); color: #fff; padding: 1px 7px; border-radius: 999px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.chip { gap: 8px; padding: 7px 14px 7px 8px; border-radius: 999px; }
+.chip .swatch { width: 22px; height: 22px; border-radius: 6px; box-sizing: border-box; background: var(--sw); border: 1px solid rgba(0,0,0,0.25); }
+.chip .swatch.frameless { background: repeating-linear-gradient(45deg, var(--line) 0 4px, transparent 4px 8px); border-style: dashed; }
+.chip[aria-checked='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
 .help dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 12px 0 0; }
 .help dt { font-weight: 600; }
 .help dd { margin: 0; color: var(--muted); }

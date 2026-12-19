@@ -4,16 +4,32 @@ import * as THREE from 'three';
 // picture faces +Z (away from the wall). Size is set in metres with
 // setSize(width, height); when the frame's shape differs from the photo's,
 // the photo is cropped to fill it (never stretched).
-const frameColor = new THREE.Color('#2b2522');
-const highlightColor = new THREE.Color('#d9a441');
+
+// Sizes are fractions of the picture's shorter side; depth is clamped in metres.
+export const FRAME_STYLES = {
+  black: { label: 'Black', color: '#1f1d1b', roughness: 0.5, metalness: 0.1, border: 0.06, mat: 0.09, depth: [0.015, 0.045] },
+  walnut: { label: 'Walnut', color: '#5b3a22', roughness: 0.65, metalness: 0.0, border: 0.075, mat: 0.09, depth: [0.02, 0.05] },
+  white: { label: 'White', color: '#f1eee8', roughness: 0.6, metalness: 0.0, border: 0.06, mat: 0.09, depth: [0.015, 0.045] },
+  gold: { label: 'Gold', color: '#b58e3c', roughness: 0.32, metalness: 0.85, border: 0.09, mat: 0.1, depth: [0.025, 0.06] },
+  thin: { label: 'Thin metal', color: '#2a2a2c', roughness: 0.3, metalness: 0.8, border: 0.012, mat: 0, depth: [0.01, 0.02] },
+  canvas: { label: 'Canvas wrap', color: '#e7e2d8', roughness: 0.9, metalness: 0.0, border: 0, mat: 0, depth: [0.03, 0.04] },
+  none: { label: 'Frameless', color: '#ffffff', roughness: 0.9, metalness: 0.0, border: 0, mat: 0, depth: [0.003, 0.004] },
+};
+export const STYLE_ORDER = Object.keys(FRAME_STYLES);
+export const DEFAULT_STYLE = 'black';
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const unitPlane = new THREE.PlaneGeometry(1, 1);
+const HALO = 0.018; // highlight margin in metres
 
-export function createFrame(texture, photoAspect, { ghost = false } = {}) {
+export function createFrame(texture, photoAspect, { ghost = false, style = DEFAULT_STYLE } = {}) {
   const group = new THREE.Group();
 
-  const frameMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.55, metalness: 0.1 });
+  const halo = new THREE.Mesh(unitPlane, new THREE.MeshBasicMaterial({ color: '#e8b04a', transparent: true, opacity: 0.9, depthWrite: false }));
+  halo.visible = false;
+  group.add(halo);
+
+  const frameMat = new THREE.MeshStandardMaterial();
   const body = new THREE.Mesh(unitBox, frameMat);
   group.add(body);
 
@@ -37,6 +53,7 @@ export function createFrame(texture, photoAspect, { ghost = false } = {}) {
 
   let w = 1;
   let h = photoAspect;
+  let st = FRAME_STYLES[style] || FRAME_STYLES[DEFAULT_STYLE];
 
   const applyCrop = () => {
     if (!tex) return;
@@ -52,20 +69,37 @@ export function createFrame(texture, photoAspect, { ghost = false } = {}) {
     }
   };
 
-  const setSize = (width, height) => {
-    w = width;
-    h = height;
+  const layout = () => {
     const s = Math.min(w, h);
-    const m = 0.09 * s; // mat
-    const b = 0.06 * s; // moulding
-    const d = THREE.MathUtils.clamp(0.045 * s, 0.015, 0.05);
-    body.scale.set(w + 2 * (m + b), h + 2 * (m + b), d);
+    const m = st.mat * s;
+    const b = st.border * s;
+    const d = THREE.MathUtils.clamp(0.045 * s, st.depth[0], st.depth[1]);
+    const outerW = w + 2 * (m + b);
+    const outerH = h + 2 * (m + b);
+    body.scale.set(outerW, outerH, d);
     body.position.z = d / 2;
+    mat.visible = m > 0;
     mat.scale.set(w + 2 * m, h + 2 * m, 1);
     mat.position.z = d + 0.001;
     photo.scale.set(w, h, 1);
     photo.position.z = d + 0.002;
+    halo.scale.set(outerW + 2 * HALO, outerH + 2 * HALO, 1);
+    halo.position.z = 0.002;
     applyCrop();
+  };
+
+  const setStyle = (name) => {
+    st = FRAME_STYLES[name] || FRAME_STYLES[DEFAULT_STYLE];
+    frameMat.color.set(st.color);
+    frameMat.roughness = st.roughness;
+    frameMat.metalness = st.metalness;
+    layout();
+  };
+
+  const setSize = (width, height) => {
+    w = width;
+    h = height;
+    layout();
   };
 
   const setPhoto = (texture, aspect) => {
@@ -79,14 +113,15 @@ export function createFrame(texture, photoAspect, { ghost = false } = {}) {
   };
 
   setPhoto(texture, photoAspect);
-  setSize(w, h);
+  setStyle(style);
 
   group.userData.setSize = setSize;
   group.userData.setPhoto = setPhoto;
-  group.userData.setHighlight = (on) => frameMat.color.copy(on ? highlightColor : frameColor);
+  group.userData.setStyle = setStyle;
+  group.userData.setHighlight = (on) => (halo.visible = on);
   group.userData.dispose = () => {
     tex?.dispose();
-    for (const m of [frameMat, matMat, photoMat]) m.dispose();
+    for (const m of [frameMat, matMat, photoMat, halo.material]) m.dispose();
   };
   return group;
 }

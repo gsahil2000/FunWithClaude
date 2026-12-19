@@ -23,15 +23,18 @@ Without it, photos float in front of you instead.
 | Resize | Thumbstick up/down on a photo (or on the preview) | – |
 | Lock / unlock aspect ratio | Click thumbstick on a photo. Unlocked: ↕ height, ↔ width; the photo is cropped to fill the frame | – |
 | Reset to the photo's shape | Hold thumbstick click on a photo | – |
-| Pick the next photo | Thumbstick left/right, or A / X | – |
+| Change a photo's frame | A / X while pointing at it (black, walnut, white, gold, thin metal, canvas, frameless) | – |
+| Push in / pull out | Hold grip on a photo + thumbstick up/down | – |
+| Pick the next photo | Away from photos: thumbstick left/right, or A / X | – |
 | Take a photo down | B / Y while pointing at it | – |
 
 ## How it works
 
 - `src/xr.js`: the mixed reality session, input and placement logic. Each hung photo gets a WebXR
   **anchor** made persistent with `requestPersistentHandle()`, so it reappears on the same spot next time.
-- `src/planes.js`: turns WebXR **plane detection** results into invisible wall surfaces for aiming.
-  Windows and doors are skipped.
+- `src/planes.js`: turns WebXR **plane detection** (flat Space Setup walls) and **mesh detection**
+  (Quest 3's 3D room scan) into invisible surfaces for aiming. The mesh catches recesses and ledges the
+  flat walls miss; where both agree, the flat wall is used so photos hang straight. Windows and doors are skipped.
 - `src/photos.js`: imports and downscales photos (max 2048 px), generates sample art, builds textures.
 - `src/storage.js`: IndexedDB storage for photos and placements. Everything stays on the device.
 - `vendor/three.module.min.js`: [three.js](https://threejs.org) r170 (MIT), vendored so there is no build step.

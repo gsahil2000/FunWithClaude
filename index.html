@@ -38,6 +38,12 @@
     </section>
 
     <section class="card">
+      <h2>Frame style</h2>
+      <p class="muted">Used for new photos. In the headset, point at a hung photo and press A / X to change its frame.</p>
+      <div id="styles" class="chips" role="radiogroup" aria-label="Frame style"></div>
+    </section>
+
+    <section class="card">
       <div class="row">
         <h2>On your walls <span id="placed-count" class="pill">0</span></h2>
         <button id="clear" class="danger">Take everything down</button>
@@ -53,11 +59,13 @@
         <dt>Thumbstick up / down</dt><dd>Resize the photo you're pointing at, or the preview</dd>
         <dt>Click thumbstick on a photo</dt><dd>Lock / unlock its aspect ratio. Unlocked: stick ↕ changes height, ↔ changes width, and the photo is cropped to fit</dd>
         <dt>Hold thumbstick click</dt><dd>Reset a photo to its original shape</dd>
-        <dt>Thumbstick left / right, A / X</dt><dd>Choose which photo goes up next</dd>
+        <dt>A / X on a photo</dt><dd>Change its frame (black, walnut, white, gold, thin metal, canvas, frameless)</dd>
+        <dt>Grip + thumbstick on a photo</dt><dd>Push it deeper into / pull it out from the wall, if it doesn't sit flush</dd>
+        <dt>Thumbstick left / right, A / X</dt><dd>Away from photos: choose which photo goes up next</dd>
         <dt>B / Y on a photo</dt><dd>Take it down</dd>
         <dt>Hand pinch</dt><dd>Works like the trigger</dd>
       </dl>
-      <p class="muted">Walls come from your Quest's Space Setup. If none are found, photos float in front of you instead.</p>
+      <p class="muted">Walls come from your Quest's Space Setup, including its 3D room scan, so recessed or uneven walls work too. If nothing is found, photos float in front of you instead.</p>
     </section>
   </main>
   <script type="module" src="src/main.js"></script>
