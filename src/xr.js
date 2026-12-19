@@ -40,8 +40,9 @@ export class GalleryXR {
     this.tmp = { m: new THREE.Matrix4(), v: new THREE.Vector3(), s: new THREE.Vector3(), cam: new THREE.Vector3(), dummy: new THREE.Object3D() };
   }
 
-  async start(photos) {
+  async start(photos, scene) {
     this.photos = photos;
+    this.gallery = scene; // the saved scene (layout) being shown
     const session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: ['local-floor'],
       optionalFeatures: ['plane-detection', 'mesh-detection', 'anchors', 'hand-tracking'],
@@ -53,7 +54,7 @@ export class GalleryXR {
     session.addEventListener('end', () => this.cleanup());
 
     this.supportsAnchors = 'createAnchor' in XRFrame.prototype || typeof session.restorePersistentAnchor === 'function';
-    this.toast.show('Point at a wall and pull the trigger\nto hang a photo', 5);
+    this.toast.show(`${scene.name}\nPoint at a wall and pull the trigger to hang a photo`, 5);
     this.startedAt = performance.now();
     this.renderer.setAnimationLoop((t, frame) => this.tick(t, frame));
     await this.updateGhost();
@@ -461,6 +462,7 @@ export class GalleryXR {
   async placeNew(photo, position, quaternion, width) {
     const record = {
       id: newId(),
+      sceneId: this.gallery.id,
       photoId: photo.id,
       width,
       height: width * (photo.height / photo.width),
@@ -500,6 +502,8 @@ export class GalleryXR {
       anchor?.delete?.();
     } catch {}
     if (handle && this.session.deletePersistentAnchor) {
+      const all = await store.getAll('placements');
+      if (all.some((r) => r.anchorFrom === handle)) return; // a copy in another scene still uses it
       try {
         await this.session.deletePersistentAnchor(handle);
       } catch {}
@@ -511,6 +515,7 @@ export class GalleryXR {
   snapshot(p) {
     return {
       id: p.id,
+      sceneId: p.sceneId,
       photoId: p.photoId,
       width: p.width,
       height: p.height,
@@ -587,12 +592,14 @@ export class GalleryXR {
   async save(p) {
     await store.put('placements', {
       id: p.id,
+      sceneId: p.sceneId,
       photoId: p.photoId,
       width: p.width,
       height: p.height,
       locked: p.locked,
       style: p.style,
       handle: p.handle,
+      anchorFrom: p.anchorFrom || null,
       pos: p.pos,
       quat: p.quat,
       updated: Date.now(),
@@ -619,6 +626,7 @@ export class GalleryXR {
           if (anchor.requestPersistentHandle) {
             try {
               p.handle = await anchor.requestPersistentHandle();
+              p.anchorFrom = null;
             } catch (err) {
               console.warn('persist failed', err);
             }
@@ -631,8 +639,10 @@ export class GalleryXR {
 
   // Bring back photos hung in earlier sessions.
   async restore() {
-    const records = await store.getAll('placements');
-    const known = new Set(records.map((r) => r.handle).filter(Boolean));
+    const all = await store.getAll('placements');
+    // Anchors used by any scene must survive the clean-up below.
+    const known = new Set(all.flatMap((r) => [r.handle, r.anchorFrom]).filter(Boolean));
+    const records = all.filter((r) => r.sceneId === this.gallery.id);
 
     // Tidy up persistent anchors that no longer belong to any photo.
     if (this.session.persistentAnchors && this.session.deletePersistentAnchor) {
@@ -648,16 +658,18 @@ export class GalleryXR {
         await store.delete('placements', r.id);
         continue;
       }
-      if (r.handle && this.session.restorePersistentAnchor) {
+      const handle = r.handle || r.anchorFrom;
+      if (handle && this.session.restorePersistentAnchor) {
         try {
-          const anchor = await this.session.restorePersistentAnchor(r.handle);
+          const anchor = await this.session.restorePersistentAnchor(handle);
           const p = await this.createPlacementObject(r);
-          p.anchor = anchor;
+          if (r.handle) p.anchor = anchor;
+          else p.borrowedAnchor = anchor; // copied from another scene: take its spot, then get our own anchor
           p.obj.visible = false; // shown once the anchor is located
           restored++;
           continue;
         } catch (err) {
-          console.warn('could not restore anchor', r.handle, err);
+          console.warn('could not restore anchor', handle, err);
           missing++;
           continue; // probably hung in a different room; keep the record
         }
@@ -694,6 +706,21 @@ export class GalleryXR {
       } else {
         this.toast.show('Walls not available: photos will float.\nAllow spatial data / run Space Setup.', 5);
       }
+    }
+
+    // Copies from another scene: once the borrowed anchor is found, give them their own.
+    for (const p of this.placements.values()) {
+      if (!p.borrowedAnchor) continue;
+      const pose = frame.getPose(p.borrowedAnchor.anchorSpace, refSpace);
+      if (!pose) continue;
+      this.tmp.m.fromArray(pose.transform.matrix);
+      this.tmp.m.decompose(p.obj.position, p.obj.quaternion, this.tmp.s);
+      p.obj.visible = true;
+      try {
+        p.borrowedAnchor.delete?.(); // stops tracking only; the saved anchor stays
+      } catch {}
+      p.borrowedAnchor = null;
+      this.requestAnchor(p);
     }
 
     // Follow anchors

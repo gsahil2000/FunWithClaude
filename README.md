@@ -29,6 +29,13 @@ Without it, photos float in front of you instead.
 | Take a photo down | B / Y while pointing at it | – |
 | Undo (repeatable) | B / Y while not pointing at a photo | – |
 
+## Scenes
+
+A scene is a saved layout of photos on your walls. On the home page you can create an empty scene,
+duplicate the current one to try a variation, rename, delete, and pick which scene to enter. Each scene
+remembers positions, sizes and frames independently. Duplicated photos borrow the original's saved
+anchor until they get their own the first time the copy is entered, so deleting the original is safe.
+
 ## How it works
 
 - `src/xr.js`: the mixed reality session, input and placement logic. Each hung photo gets a WebXR
@@ -37,7 +44,8 @@ Without it, photos float in front of you instead.
   (Quest 3's 3D room scan) into invisible surfaces for aiming. The mesh catches recesses and ledges the
   flat walls miss; where both agree, the flat wall is used so photos hang straight. Windows and doors are skipped.
 - `src/photos.js`: imports and downscales photos (max 2048 px), generates sample art, builds textures.
-- `src/storage.js`: IndexedDB storage for photos and placements. Everything stays on the device.
+- `src/scenes.js`: scene list, duplication and the active scene.
+- `src/storage.js`: IndexedDB storage for photos, scenes and placements. Everything stays on the device.
 - `vendor/three.module.min.js`: [three.js](https://threejs.org) r170 (MIT), vendored so there is no build step.
 
 ## Develop locally

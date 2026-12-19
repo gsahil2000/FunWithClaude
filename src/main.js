@@ -1,11 +1,24 @@
 import { store } from './storage.js';
 import { importFiles, listPhotos, removePhoto, addSamplePhotos } from './photos.js';
 import { FRAME_STYLES, STYLE_ORDER, DEFAULT_STYLE } from './frame.js';
+import {
+  listScenes,
+  getActiveSceneId,
+  setActiveSceneId,
+  nextSceneName,
+  createScene,
+  renameScene,
+  duplicateScene,
+  deleteScene,
+  clearScene,
+} from './scenes.js';
 
 const $ = (id) => document.getElementById(id);
 const enterBtn = $('enter');
 const statusEl = $('xr-status');
 let photos = [];
+let scenes = [];
+let activeSceneId = null;
 let session = null;
 const thumbUrls = new Map();
 
@@ -30,14 +43,17 @@ async function checkSupport() {
 
 async function refresh() {
   photos = await listPhotos();
-  const placements = await store.getAll('placements');
+  scenes = await listScenes();
+  activeSceneId = getActiveSceneId(scenes);
+  const all = await store.getAll('placements');
+  const perScene = new Map();
+  for (const p of all) perScene.set(p.sceneId, (perScene.get(p.sceneId) || 0) + 1);
   const placedBy = new Map();
-  for (const p of placements) placedBy.set(p.photoId, (placedBy.get(p.photoId) || 0) + 1);
+  for (const p of all) if (p.sceneId === activeSceneId) placedBy.set(p.photoId, (placedBy.get(p.photoId) || 0) + 1);
 
   $('photo-count').textContent = photos.length;
-  $('placed-count').textContent = placements.length;
   $('empty').hidden = photos.length > 0;
-  $('clear').disabled = placements.length === 0;
+  renderScenes(perScene);
 
   const grid = $('grid');
   grid.innerHTML = '';
@@ -61,13 +77,102 @@ async function refresh() {
     if (n) {
       const tag = document.createElement('span');
       tag.className = 'placed';
-      tag.textContent = n === 1 ? 'on wall' : `on wall ×${n}`;
+      tag.textContent = n === 1 ? 'in this scene' : `in this scene ×${n}`;
       li.append(tag);
     }
     grid.append(li);
   }
   updateEnter();
 }
+
+// ---------- Scenes ----------
+const activeScene = () => scenes.find((s) => s.id === activeSceneId);
+
+function renderScenes(perScene) {
+  const list = $('scenes');
+  list.innerHTML = '';
+  for (const scene of scenes) {
+    const active = scene.id === activeSceneId;
+    const count = perScene.get(scene.id) || 0;
+    const li = document.createElement('li');
+    li.className = active ? 'active' : '';
+
+    const pick = document.createElement('button');
+    pick.className = 'pick';
+    pick.setAttribute('role', 'radio');
+    pick.setAttribute('aria-checked', String(active));
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = scene.name;
+    const c = document.createElement('span');
+    c.className = 'count';
+    c.textContent = `${count} photo${count === 1 ? '' : 's'}`;
+    pick.append(dot, name, c);
+    pick.onclick = () => {
+      setActiveSceneId(scene.id);
+      refresh();
+    };
+
+    const tools = document.createElement('span');
+    tools.className = 'tools';
+    const tool = (label, fn, cls = '') => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      if (cls) b.className = cls;
+      b.onclick = fn;
+      tools.append(b);
+      return b;
+    };
+    tool('Rename', async () => {
+      const n = prompt('Scene name', scene.name);
+      if (n && n.trim()) {
+        await renameScene(scene.id, n.trim().slice(0, 60));
+        refresh();
+      }
+    });
+    if (active && count) {
+      tool('Take all down', async () => {
+        if (!confirm(`Take every photo in “${scene.name}” off the walls? Your photo library is kept.`)) return;
+        await clearScene(scene.id);
+        refresh();
+      }, 'danger');
+    }
+    const del = tool('Delete', async () => {
+      if (!confirm(`Delete “${scene.name}”? Its layout is removed; your photos are kept.`)) return;
+      await deleteScene(scene.id);
+      if (active) setActiveSceneId(scenes.find((s) => s.id !== scene.id).id);
+      refresh();
+    }, 'danger');
+    del.disabled = scenes.length < 2;
+    del.title = scenes.length < 2 ? 'You need at least one scene' : '';
+
+    li.append(pick, tools);
+    list.append(li);
+  }
+}
+
+$('scene-new').onclick = async () => {
+  const n = prompt('Name for the new scene', nextSceneName(scenes));
+  if (n === null) return;
+  const scene = await createScene(n.trim().slice(0, 60) || nextSceneName(scenes));
+  setActiveSceneId(scene.id);
+  refresh();
+};
+
+$('scene-dup').onclick = async () => {
+  const src = activeScene();
+  if (!src) return;
+  const names = new Set(scenes.map((s) => s.name));
+  let suggested = `${src.name} copy`;
+  for (let i = 2; names.has(suggested); i++) suggested = `${src.name} copy ${i}`;
+  const n = prompt('Name for the copy', suggested);
+  if (n === null) return;
+  const scene = await duplicateScene(src.id, n.trim().slice(0, 60) || suggested);
+  setActiveSceneId(scene.id);
+  refresh();
+};
 
 // ---------- Frame style for new photos (a per-device preference) ----------
 let frameStyle = DEFAULT_STYLE;
@@ -107,7 +212,12 @@ let xrSupported = false;
 function updateEnter() {
   if (session) return;
   enterBtn.disabled = !xrSupported || photos.length === 0;
-  enterBtn.textContent = !xrSupported ? 'Needs Meta Quest Browser' : photos.length === 0 ? 'Add photos to begin' : 'Enter your gallery';
+  const scene = activeScene();
+  enterBtn.textContent = !xrSupported
+    ? 'Needs Meta Quest Browser'
+    : photos.length === 0
+      ? 'Add photos to begin'
+      : `Enter “${scene ? scene.name : 'gallery'}”`;
 }
 
 enterBtn.onclick = async () => {
@@ -125,7 +235,7 @@ enterBtn.onclick = async () => {
       },
     });
     window.__gallery = session;
-    await session.start(photos);
+    await session.start(photos, activeScene());
     enterBtn.textContent = 'In mixed reality…';
   } catch (err) {
     console.error(err);
@@ -149,12 +259,6 @@ $('samples').onclick = async () => {
   $('samples').disabled = true;
   await addSamplePhotos(6);
   $('samples').disabled = false;
-  refresh();
-};
-
-$('clear').onclick = async () => {
-  if (!confirm('Take every photo off your walls? Your photo library is kept.')) return;
-  await store.clear('placements');
   refresh();
 };
 

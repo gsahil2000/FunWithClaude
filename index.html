@@ -24,6 +24,18 @@
 
     <section class="card">
       <div class="row">
+        <h2>Scenes</h2>
+        <div class="actions">
+          <button id="scene-new">New empty scene</button>
+          <button id="scene-dup">Duplicate current</button>
+        </div>
+      </div>
+      <p class="muted">Each scene is its own layout on your walls, saved in place. Try ideas side by side, or keep one ready for when friends visit.</p>
+      <ul id="scenes" class="scenes" role="radiogroup" aria-label="Scenes"></ul>
+    </section>
+
+    <section class="card">
+      <div class="row">
         <h2>Your photos <span id="photo-count" class="pill">0</span></h2>
         <div class="actions">
           <label class="button">
@@ -41,14 +53,6 @@
       <h2>Frame style</h2>
       <p class="muted">Used for new photos. In the headset, point at a hung photo and press A / X to change its frame.</p>
       <div id="styles" class="chips" role="radiogroup" aria-label="Frame style"></div>
-    </section>
-
-    <section class="card">
-      <div class="row">
-        <h2>On your walls <span id="placed-count" class="pill">0</span></h2>
-        <button id="clear" class="danger">Take everything down</button>
-      </div>
-      <p class="muted">Hung photos are saved to the spot on the wall and reappear next time you enter.</p>
     </section>
 
     <section class="card help">

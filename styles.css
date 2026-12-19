@@ -56,6 +56,17 @@ button.danger { color: var(--danger); }
   background: rgba(0, 0, 0, 0.6); color: #fff; border: none; font-size: 16px; line-height: 1;
 }
 .grid .placed { position: absolute; left: 6px; bottom: 6px; font-size: 0.72rem; background: rgba(0,0,0,0.6); color: #fff; padding: 1px 7px; border-radius: 999px; }
+.scenes { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; }
+.scenes li { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 6px 6px 6px 4px; }
+.scenes li.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.scenes .pick { flex: 1; min-width: 0; justify-content: flex-start; gap: 12px; border: none; text-align: left; padding: 8px 10px; }
+.scenes .dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--muted); flex: none; }
+.scenes li.active .dot { border-color: var(--accent); background: radial-gradient(var(--accent) 45%, transparent 50%); }
+.scenes .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scenes .count { color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
+.scenes .tools { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.scenes .tools button { padding: 6px 10px; font-size: 0.9rem; }
+@media (max-width: 560px) { .scenes li { flex-wrap: wrap; } .scenes .tools { width: 100%; } }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .chip { gap: 8px; padding: 7px 14px 7px 8px; border-radius: 999px; }
 .chip .swatch { width: 22px; height: 22px; border-radius: 6px; box-sizing: border-box; background: var(--sw); border: 1px solid rgba(0,0,0,0.25); }

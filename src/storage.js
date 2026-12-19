@@ -1,8 +1,9 @@
-// Tiny IndexedDB wrapper. Two stores:
+// Tiny IndexedDB wrapper. Stores:
 //   photos:     { id, name, blob, width, height, added }
-//   placements: { id, photoId, width, handle, pos, quat, updated }
+//   placements: { id, sceneId, photoId, width, height, locked, style, handle, anchorFrom, pos, quat, updated }
+//   scenes:     { id, name, created }
 const DB_NAME = 'wallframe';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise = null;
 
@@ -14,6 +15,7 @@ function open() {
       const db = req.result;
       if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('placements')) db.createObjectStore('placements', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('scenes')) db.createObjectStore('scenes', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
