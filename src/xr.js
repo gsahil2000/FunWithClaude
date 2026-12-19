@@ -17,6 +17,8 @@ const BTN_GRIP = 1;
 const BTN_STICK = 3;
 const BTN_A_X = 4;
 const BTN_B_Y = 5;
+const DRAG_START = 0.03; // pointer must travel 3 cm before a grabbed photo starts moving
+const HISTORY_LIMIT = 50;
 
 function newId() {
   return (crypto.randomUUID && crypto.randomUUID()) || `a${Date.now()}${Math.random().toString(16).slice(2)}`;
@@ -29,6 +31,7 @@ export class GalleryXR {
     this.onStyle = onStyle;
     this.frameStyle = FRAME_STYLES[frameStyle] ? frameStyle : DEFAULT_STYLE;
     this.placements = new Map(); // id -> placement
+    this.history = []; // undo stack for this session: { label, id, before }
     this.anchorQueue = [];
     this.photos = [];
     this.nextIndex = 0;
@@ -132,6 +135,7 @@ export class GalleryXR {
 
   cycleStyle(p) {
     const next = STYLE_ORDER[(STYLE_ORDER.indexOf(p.style) + 1) % STYLE_ORDER.length];
+    this.record('frame change', p);
     p.style = next;
     p.obj.userData.setStyle(next);
     this.save(p);
@@ -159,6 +163,7 @@ export class GalleryXR {
       if (Math.abs(x) > 0.2) width = THREE.MathUtils.clamp(width * grow(x), MIN_WIDTH, MAX_WIDTH);
       if (width === p.width && height === p.height) return;
     }
+    if (!p.resizeBefore) p.resizeBefore = this.snapshot(p);
     p.width = width;
     p.height = height;
     p.obj.userData.setSize(width, height);
@@ -167,6 +172,7 @@ export class GalleryXR {
   }
 
   toggleLock(p) {
+    this.record(p.locked ? 'unlock ratio' : 'lock ratio', p);
     p.locked = !p.locked;
     this.save(p);
     this.toast.show(p.locked ? 'Aspect ratio locked\nResize keeps this shape' : 'Aspect ratio unlocked\nStick ↕ height · ↔ width', 2.5);
@@ -175,6 +181,7 @@ export class GalleryXR {
   resetShape(p) {
     const photo = this.photos.find((ph) => ph.id === p.photoId);
     if (!photo) return;
+    this.record('reset shape', p);
     const aspect = photo.height / photo.width;
     // Keep the longer side within limits.
     const long = THREE.MathUtils.clamp(Math.max(p.width, p.width * aspect), MIN_WIDTH, MAX_WIDTH);
@@ -202,6 +209,13 @@ export class GalleryXR {
       state.drag = p;
       p.dragging = true;
       p.moved = false;
+      p.before = this.snapshot(p);
+      // Remember where on the photo it was grabbed, so it doesn't jump to the pointer.
+      state.grabPoint = state.hit ? state.hit.position.clone() : null;
+      state.grabOffset = state.hit
+        ? p.obj.position.clone().sub(state.hit.position).applyQuaternion(p.obj.quaternion.clone().invert())
+        : new THREE.Vector3();
+      state.grabOffset.z = 0;
       return;
     }
     state.pendingPlace = true;
@@ -212,7 +226,10 @@ export class GalleryXR {
       const p = state.drag;
       state.drag = null;
       p.dragging = false;
-      if (p.moved) this.reanchor(p);
+      if (p.moved) {
+        this.record('move photo', p, p.before);
+        this.reanchor(p);
+      }
       return;
     }
     if (state.pendingPlace) {
@@ -237,6 +254,7 @@ export class GalleryXR {
       state.gripTarget = target;
       target.dragging = true; // stop the anchor from snapping it back while adjusting
       target.nudge = 0;
+      target.before = this.snapshot(target);
     }
     const nudging = state.gripTarget && pressed(BTN_GRIP);
     if (nudging) {
@@ -255,6 +273,7 @@ export class GalleryXR {
       p.dragging = false;
       if (p.moved) {
         p.moved = false;
+        this.record('depth change', p, p.before);
         this.reanchor(p);
       }
     }
@@ -296,7 +315,7 @@ export class GalleryXR {
     }
     if (justPressed(BTN_B_Y)) {
       if (state.hover) this.removePlacement(state.hover);
-      else this.cyclePhoto(-1);
+      else this.undo();
     }
     state.prevButtons = gp.buttons.map((b) => b.pressed);
   }
@@ -456,6 +475,7 @@ export class GalleryXR {
     p.obj.quaternion.copy(quaternion);
     this.requestAnchor(p);
     this.save(p);
+    this.record('hang photo', p, null);
     this.cyclePhoto(1);
   }
 
@@ -486,14 +506,81 @@ export class GalleryXR {
     }
   }
 
-  async removePlacement(p) {
+  // ---------------- Undo ----------------
+
+  snapshot(p) {
+    return {
+      id: p.id,
+      photoId: p.photoId,
+      width: p.width,
+      height: p.height,
+      locked: p.locked,
+      style: p.style,
+      pos: p.obj.position.toArray(),
+      quat: p.obj.quaternion.toArray(),
+    };
+  }
+
+  // before: state to go back to (default: now); null means "didn't exist".
+  record(label, p, before = this.snapshot(p)) {
+    this.history.push({ label, id: p.id, before });
+    if (this.history.length > HISTORY_LIMIT) this.history.shift();
+  }
+
+  async undo() {
+    const entry = this.history.pop();
+    if (!entry) {
+      this.toast.show('Nothing to undo', 1.5);
+      return;
+    }
+    const p = this.placements.get(entry.id);
+    if (entry.before === null) {
+      if (p) await this.removePlacement(p, { record: false, quiet: true });
+    } else if (p) {
+      this.applySnapshot(p, entry.before);
+    } else {
+      // It was taken down: put it back where it was.
+      const restored = await this.createPlacementObject({ ...entry.before, handle: null });
+      if (restored) {
+        restored.obj.position.fromArray(entry.before.pos);
+        restored.obj.quaternion.fromArray(entry.before.quat);
+        this.requestAnchor(restored);
+        this.save(restored);
+      }
+    }
+    this.toast.show(`Undone: ${entry.label}`, 1.8);
+  }
+
+  applySnapshot(p, snap) {
+    p.width = snap.width;
+    p.height = snap.height;
+    p.locked = snap.locked;
+    p.style = snap.style;
+    p.dirty = 0;
+    p.resizeBefore = null;
+    p.obj.userData.setStyle(snap.style);
+    p.obj.userData.setSize(snap.width, snap.height);
+    const moved =
+      p.obj.position.distanceTo(new THREE.Vector3().fromArray(snap.pos)) > 0.001 ||
+      p.obj.quaternion.angleTo(new THREE.Quaternion().fromArray(snap.quat)) > 0.001;
+    if (moved) {
+      p.obj.position.fromArray(snap.pos);
+      p.obj.quaternion.fromArray(snap.quat);
+      this.reanchor(p);
+    } else {
+      this.save(p);
+    }
+  }
+
+  async removePlacement(p, { record = true, quiet = false } = {}) {
+    if (record) this.record('take down', p);
     this.placements.delete(p.id);
     this.scene.remove(p.obj);
     p.obj.userData.dispose();
     for (const s of this.controllers) if (s.hover === p) s.hover = null;
     await this.dropAnchor(p);
     await store.delete('placements', p.id);
-    this.toast.show('Photo removed', 1.5);
+    if (!quiet) this.toast.show('Photo taken down · B / Y away from photos to undo', 2.2);
     this.onChange?.();
   }
 
@@ -629,9 +716,11 @@ export class GalleryXR {
       this.aim(s);
       this.handleGamepad(s, dt);
       if (s.drag && s.hit) {
-        s.drag.obj.position.copy(s.hit.position);
-        s.drag.obj.quaternion.copy(s.hit.quaternion);
-        s.drag.moved = true;
+        const p = s.drag;
+        if (!p.moved && s.grabPoint && s.hit.position.distanceTo(s.grabPoint) < DRAG_START) continue;
+        p.obj.quaternion.copy(s.hit.quaternion);
+        p.obj.position.copy(s.hit.position).add(s.grabOffset.clone().applyQuaternion(s.hit.quaternion));
+        p.moved = true;
       }
     }
 
@@ -651,6 +740,8 @@ export class GalleryXR {
     for (const p of this.placements.values()) {
       if (p.dirty && now - p.dirty > 600) {
         p.dirty = 0;
+        if (p.resizeBefore) this.record('resize', p, p.resizeBefore);
+        p.resizeBefore = null;
         this.save(p);
       }
     }
