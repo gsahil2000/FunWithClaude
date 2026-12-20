@@ -24,20 +24,60 @@ async function downscale(file) {
   return { blob: await canvasToBlob(canvas), width: w, height: h };
 }
 
-export async function importFiles(files) {
+const IMAGE_NAME = /\.(jpe?g|png|webp|gif|avif|bmp|heic|heif)$/i;
+const isHeic = (f) => /image\/hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name);
+
+// iPhone photos are often HEIC, which the headset browser can't decode.
+// The decoder (1.3 MB) is only loaded when one turns up.
+let heicDecoder = null;
+function loadHeicDecoder() {
+  heicDecoder ||= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = new URL('../vendor/heic2any.min.js', import.meta.url).href;
+    s.onload = () => resolve(window.heic2any);
+    s.onerror = () => {
+      heicDecoder = null;
+      reject(new Error('HEIC decoder failed to load'));
+    };
+    document.head.append(s);
+  });
+  return heicDecoder;
+}
+
+async function decodable(file) {
+  if (!isHeic(file)) return file;
+  try {
+    const bmp = await createImageBitmap(file); // in case the browser handles HEIC itself
+    bmp.close?.();
+    return file;
+  } catch {}
+  const heic2any = await loadHeicDecoder();
+  const out = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.92 });
+  return Array.isArray(out) ? out[0] : out;
+}
+
+// Returns { added: [...photos], skipped: [{ name, reason }] }.
+export async function importFiles(files, onProgress) {
   const added = [];
+  const skipped = [];
+  let i = 0;
   for (const file of files) {
-    if (!file.type.startsWith('image/')) continue;
+    onProgress?.(++i, files.length, file.name);
+    if (!file.type.startsWith('image/') && !IMAGE_NAME.test(file.name)) {
+      skipped.push({ name: file.name, reason: 'not a picture' });
+      continue;
+    }
     try {
-      const { blob, width, height } = await downscale(file);
+      const { blob, width, height } = await downscale(await decodable(file));
       const photo = { id: newId(), name: file.name, blob, width, height, added: Date.now() };
       await store.put('photos', photo);
       added.push(photo);
     } catch (err) {
       console.warn('Could not import', file.name, err);
+      skipped.push({ name: file.name, reason: isHeic(file) ? 'HEIC photo could not be converted' : 'could not be read' });
     }
   }
-  return added;
+  return { added, skipped };
 }
 
 export async function listPhotos() {

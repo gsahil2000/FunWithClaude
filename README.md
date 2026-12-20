@@ -47,6 +47,7 @@ anchor until they get their own the first time the copy is entered, so deleting 
 - `src/photos.js`: imports and downscales photos (max 2048 px), generates sample art, builds textures.
 - `src/scenes.js`: scene list, duplication and the active scene.
 - `src/storage.js`: IndexedDB storage for photos, scenes and placements. Everything stays on the device.
+- `vendor/heic2any.min.js`: [heic2any](https://github.com/alexcorvi/heic2any) (MIT), loaded only to convert iPhone HEIC photos.
 - `vendor/three.module.min.js`: [three.js](https://threejs.org) r170 (MIT), vendored so there is no build step.
 
 ## Develop locally

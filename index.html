@@ -38,15 +38,25 @@
       <div class="row">
         <h2>Your photos <span id="photo-count" class="pill">0</span></h2>
         <div class="actions">
-          <label class="button">
-            Add photos
-            <input id="file" type="file" accept="image/*" multiple hidden />
-          </label>
+          <button id="pick-photos">Add photos</button>
+          <button id="pick-files">Browse files</button>
           <button id="samples">Add sample art</button>
+          <input id="file" type="file" accept="image/*" multiple hidden />
+          <input id="file-any" type="file" multiple hidden />
         </div>
       </div>
+      <p id="import-status" class="notice" role="status" hidden></p>
       <p id="empty" class="muted">No photos yet. Add some from your headset, or try sample art to test it out.</p>
       <ul id="grid" class="grid"></ul>
+      <details class="howto">
+        <summary>Getting your photos onto the headset</summary>
+        <p><strong>Add photos</strong> shows pictures saved on the headset. <strong>Browse files</strong> opens all folders, including Downloads. Photos uploaded with the Meta Horizon phone app may only appear in Meta's own gallery, not as files.</p>
+        <ul>
+          <li><strong>From Google Photos or iCloud:</strong> in the Quest Browser, open photos.google.com or icloud.com/photos, sign in, and download the pictures you want. Then use <strong>Browse files</strong> → Downloads.</li>
+          <li><strong>From a computer:</strong> connect the headset with a USB-C cable, allow file access in the headset, and copy pictures into its <em>Pictures</em> or <em>Download</em> folder.</li>
+          <li>iPhone HEIC photos are supported and converted automatically.</li>
+        </ul>
+      </details>
     </section>
 
     <section class="card">

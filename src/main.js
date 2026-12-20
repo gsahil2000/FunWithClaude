@@ -245,15 +245,42 @@ enterBtn.onclick = async () => {
   }
 };
 
-$('file').onchange = async (e) => {
-  const files = [...e.target.files];
-  e.target.value = '';
-  if (!files.length) return;
-  statusEl.textContent = `Importing ${files.length} photo${files.length === 1 ? '' : 's'}…`;
-  await importFiles(files);
-  await checkSupport();
+// ---------- Importing photos ----------
+function importNotice(text, warn = false) {
+  const el = $('import-status');
+  el.textContent = text;
+  el.className = 'notice' + (warn ? ' warn' : '');
+  el.hidden = !text;
+}
+
+async function handlePicked(input) {
+  const files = [...input.files];
+  input.value = '';
+  if (!files.length) {
+    importNotice('No photos were picked. If the list was empty, nothing is saved on the headset yet: try Browse files, or see “Getting your photos onto the headset” below.', true);
+    return;
+  }
+  const { added, skipped } = await importFiles(files, (i, n) => importNotice(`Adding photo ${i} of ${n}…`));
+  const plural = (n) => `${n} photo${n === 1 ? '' : 's'}`;
+  let msg = added.length ? `Added ${plural(added.length)}.` : 'No photos were added.';
+  if (skipped.length) {
+    const names = skipped.slice(0, 3).map((s) => `${s.name} (${s.reason})`).join(', ');
+    msg += ` Skipped ${skipped.length}: ${names}${skipped.length > 3 ? ', …' : ''}.`;
+  }
+  importNotice(msg, !added.length);
   refresh();
-};
+}
+
+// Closing the picker without choosing fires 'cancel' (no change event), so handle both.
+for (const [buttonId, inputId] of [['pick-photos', 'file'], ['pick-files', 'file-any']]) {
+  const input = $(inputId);
+  $(buttonId).onclick = () => {
+    importNotice('');
+    input.click();
+  };
+  input.onchange = () => handlePicked(input);
+  input.addEventListener('cancel', () => importNotice('No photos were picked. If the list was empty, nothing is saved on the headset yet: try Browse files, or see “Getting your photos onto the headset” below.', true));
+}
 
 $('samples').onclick = async () => {
   $('samples').disabled = true;
